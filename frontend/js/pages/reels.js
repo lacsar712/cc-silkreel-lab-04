@@ -1,16 +1,27 @@
-/* 缫丝茧检台 · 小籰成绞 */
+/* 缫丝茧检台 · 小籰成绞（sr04：配纤度改读 denier_snapshot 快照集合） */
 (function () {
   const api = "/api/reels";
   const title = "小籰成绞";
+
+  async function refreshSnapshots() {
+    return SR.renderDenierSnapshotPanel(
+      document.getElementById("denier-snap-table"),
+      document.getElementById("denier-snap-readiness")
+    );
+  }
+
   async function refresh() {
     const rows = await SR.get(api);
     SR.renderTable(document.getElementById("data-table"), rows.items || [], ["id", "status", "note"]);
     const sum = await SR.get(api + "/summary");
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
+    await refreshSnapshots();
   }
   function bind() {
     SR.wireChrome();
     document.getElementById("btn-refresh").onclick = () => refresh().catch((e) => SR.flash(e, true));
+    const btnSnap = document.getElementById("btn-snap-refresh");
+    if (btnSnap) btnSnap.onclick = () => refreshSnapshots().catch((e) => SR.flash(e, true));
     document.getElementById("action-form").onsubmit = async (e) => {
       e.preventDefault();
       try {

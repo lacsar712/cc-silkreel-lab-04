@@ -58,6 +58,23 @@ window.SR = {
       `<div class="chip ${c.ok ? "ok" : "warn"}">${c.title}: ${c.ok ? "可继续" : "阻断"}</div> <span class="muted">${c.detail}</span><br/>`
     ).join("");
   },
+  // sr04：公检标签 / 小籰成绞共用的纤度快照读轨（只读 denier_snapshot 集合）。
+  async renderDenierSnapshotPanel(tableEl, readyEl) {
+    const data = await this.get("/api/tags/denier-snapshots");
+    const snaps = data.snapshots || [];
+    if (tableEl) {
+      this.renderTable(tableEl, snaps, ["id", "snap_no", "denier_no", "brush_no", "denier", "pass_status", "actor", "frozen_at"]);
+      if (!snaps.length) {
+        tableEl.innerHTML = '<p class="muted">纤度快照集合为空：检定未通过或快照未同事务物化，本页不得读活表旧纤度判齐套。</p>';
+      }
+    }
+    if (readyEl) {
+      const r = data.readiness || {};
+      readyEl.innerHTML = `<div class="chip ${data.ready ? "ok" : "warn"}">纤度快照：${data.ready ? "已齐套" : "阻断"}（${r.snapshot_count ?? snaps.length} 窗）</div>
+        <span class="muted">${r.summary_zh || ""}</span>`;
+    }
+    return data;
+  },
   async get(url) {
     const r = await fetch(url, { credentials: "same-origin", headers: this.headers() });
     if (r.status === 401) { this.setToken(""); location.href = "/login"; throw new Error("未登录"); }

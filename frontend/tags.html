@@ -17,8 +17,14 @@
     </header>
     <div id="flash-bar" class="flash hidden"></div>
     <section class="card">
-      <div class="card-head"><h2>在仓数据</h2><button type="button" id="btn-refresh">刷新</button></div>
+      <div class="card-head"><h2>在仓数据（公检标签）</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>纤度快照（只读 · 标签读轨）</h2><button type="button" id="btn-snap-refresh">刷新快照</button></div>
+      <p class="muted snap-note">纤度以检定通过时同事务物化的 denier_snapshot 为准；快照集合为空即阻断齐套，不再回读 denier_test 活表旧纤度。</p>
+      <div id="denier-snap-readiness" class="muted" style="margin:8px 0"></div>
+      <div id="denier-snap-table"></div>
     </section>
     <section class="card">
       <h2>本工序写入</h2>

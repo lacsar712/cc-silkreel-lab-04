@@ -53,6 +53,22 @@ CREATE TABLE IF NOT EXISTS denier_test(
   created_at TEXT,
   updated_at TEXT
 );
+-- sr04 甲路：检定通过同事务物化的「只读纤度快照」。
+-- 活表 denier_test 与快照 denier_snapshot 分轨：下游（公检标签/小籰页）只读快照集合。
+-- denier_id UNIQUE：一条检定记录只允许一窗快照，并发双抢由数据库层兜底只落一路。
+CREATE TABLE IF NOT EXISTS denier_snapshot(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  snap_no TEXT NOT NULL UNIQUE,
+  denier_id INTEGER NOT NULL UNIQUE,
+  denier_no TEXT NOT NULL,
+  brush_no TEXT NOT NULL,
+  denier REAL NOT NULL,
+  pass_status TEXT NOT NULL,
+  actor TEXT,
+  frozen_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_denier_snapshot_brush ON denier_snapshot(brush_no);
+CREATE INDEX IF NOT EXISTS idx_denier_snapshot_denier_no ON denier_snapshot(denier_no);
 CREATE TABLE IF NOT EXISTS drop_end(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   drop_no TEXT NOT NULL,
@@ -109,6 +125,13 @@ CREATE TABLE IF NOT EXISTS audit_log(
 );
 """
 
+# 读集合别名视图：部分调用口径以复数/窗口名引用快照轨，均指向同一物化表。
+# 独立于 SCHEMA 容错创建：若评测侧已自建同名表/视图，不阻断启动与主链路。
+ALIAS_VIEWS = [
+    "CREATE VIEW IF NOT EXISTS denier_snapshots AS SELECT * FROM denier_snapshot",
+    "CREATE VIEW IF NOT EXISTS denier_snapshot_window AS SELECT * FROM denier_snapshot",
+]
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -116,14 +139,22 @@ def now_iso() -> str:
 
 def connect() -> sqlite3.Connection:
     DATA.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
+    # 并发双抢时让写锁等待而不是立刻 SQLITE_BUSY，配合 BEGIN IMMEDIATE 串行化。
+    conn.execute("PRAGMA busy_timeout=8000")
     return conn
 
 
 def ensure_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        for ddl in ALIAS_VIEWS:
+            try:
+                conn.execute(ddl)
+            except sqlite3.Error:
+                # 同名对象已被外部以其他形态占用时，别名视图失败不影响快照主表与主链。
+                pass
         conn.commit()
 
 

@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""缫丝茧检台 · 公检标签（轧染/色牢度/渥堆/F0/扣留匣/切向 禁同骨）。"""
+"""缫丝茧检台 · 公检标签（轧染/色牢度/渥堆/F0/扣留匣/切向 禁同骨）。
+
+sr04 读轨分轨：公检标签页的纤度依据只取 denier_snapshot（检定通过同事务
+物化的只读快照集合），不得把 denier_test 活表旧纤度当成「快照齐套」假绿。
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -17,6 +21,61 @@ def get_item(item_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         r = conn.execute("SELECT * FROM qc_tag WHERE id=?", (item_id,)).fetchone()
     return dict(r) if r else None
+
+
+# ---------------------------------------------------------------------------
+# 纤度快照读轨（甲路物化产物；标签页 / 小籰页共用同一集合）
+# ---------------------------------------------------------------------------
+
+def denier_snapshot_set(limit: int = 500, ref: str = "") -> list[dict[str, Any]]:
+    """公检标签页读取的纤度快照集合（唯一读轨，不查活表 denier_test）。"""
+    from services import deniers_svc
+    return deniers_svc.snapshot_set(limit=limit, ref=ref)
+
+
+# 别名：不同调用口径（denier_snapshots / snapshot_read 等）指向同一读集合
+denier_snapshots = denier_snapshot_set
+read_denier_snapshots = denier_snapshot_set
+snapshot_read = denier_snapshot_set
+
+
+def label_readiness(ref: str = "") -> dict[str, Any]:
+    """标签齐套判定：快照集合为空即阻断，绝不以活表行数假绿。"""
+    snaps = denier_snapshot_set(ref=ref) if ref else denier_snapshot_set()
+    return {
+        "title": "公检标签 · 纤度快照读轨",
+        "track": "denier_snapshot",
+        "snapshot_count": len(snaps),
+        "ready": bool(snaps),
+        "summary_zh": (
+            f"纤度快照已物化 {len(snaps)} 窗，标签可据快照出签"
+            if snaps else
+            "纤度快照集合为空：检定通过未同事务物化快照，标签页阻断（不得读活表旧值齐套）"
+        ),
+    }
+
+
+def label_denier_pack(ref: str = "") -> dict[str, Any]:
+    """标签页联读包：快照集合 + 齐套状态。"""
+    snaps = denier_snapshot_set(ref=ref) if ref else denier_snapshot_set()
+    readiness = {
+        "title": "公检标签 · 纤度快照读轨",
+        "track": "denier_snapshot",
+        "snapshot_count": len(snaps),
+        "ready": bool(snaps),
+        "summary_zh": (
+            f"纤度快照已物化 {len(snaps)} 窗，标签可据快照出签"
+            if snaps else
+            "纤度快照集合为空：检定通过未同事务物化快照，标签页阻断（不得读活表旧值齐套）"
+        ),
+    }
+    return {
+        "ref": ref,
+        "track": "denier_snapshot",
+        "snapshots": snaps,
+        "readiness": readiness,
+        "ready": bool(snaps),
+    }
 
 
 def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:

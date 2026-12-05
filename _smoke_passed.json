@@ -1,12 +1,12 @@
 {
-  "label": "cc-silkreel-lab",
-  "port": 14000,
-  "login_url": "http://127.0.0.1:14000/login",
+  "label": "silkreel-04",
+  "port": 14003,
+  "login_url": "http://127.0.0.1:14003/login",
   "http_status": 200,
   "checks": [
     "含登录相关文案",
     "含密码表单线索"
   ],
   "passed": true,
-  "checked_at": "2026-12-04T17:24:46+08:00"
+  "checked_at": "2026-12-05T14:25:02+08:00"
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib import import_module
 from pathlib import Path
 import os
@@ -128,6 +129,66 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
         except PermissionError:
             return json_bytes({"error": "未登录"}, 401) + (None, None, None)
         return json_bytes(gate.board()) + (None, None, None)
+    if method == "GET" and path == "/api/gate/reconcile":
+        try:
+            require_login(req)
+        except PermissionError:
+            return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+        return json_bytes(gate.reconcile()) + (None, None, None)
+
+    # ---- sr04 纤度快照门闩：通过同事务物化只读快照，下游分轨读取 ----
+    deniers_svc = import_module("services.deniers_svc")
+
+    if method == "POST" and path == "/api/deniers/pass":
+        # 兼容 {"id": ..} / {"denier_id": ..} 的体式
+        try:
+            u = require_write(req)
+        except PermissionError as e:
+            return json_bytes({"error": str(e)}, 403) + (None, None, None)
+        body = body or {}
+        pass_id = int(body.get("id") or body.get("denier_id") or 0)
+        target = str(body.get("status") or deniers_svc.PASS_STATUS)
+        try:
+            out = deniers_svc.pass_test(pass_id, u["username"], target_status=target)
+        except deniers_svc.PassConflictError as e:
+            return json_bytes({"error": str(e), "code": "pass_conflict"}, 409) + (None, None, None)
+        except ValueError as e:
+            return json_bytes({"error": str(e)}, 400) + (None, None, None)
+        return json_bytes(out) + (None, None, None)
+
+    if method == "POST" and re.fullmatch(r"/api/deniers/\d+/pass", path):
+        try:
+            u = require_write(req)
+        except PermissionError as e:
+            return json_bytes({"error": str(e)}, 403) + (None, None, None)
+        pass_id = int(path.strip("/").split("/")[2])
+        target = str((body or {}).get("status") or deniers_svc.PASS_STATUS)
+        try:
+            out = deniers_svc.pass_test(pass_id, u["username"], target_status=target)
+        except deniers_svc.PassConflictError as e:
+            return json_bytes({"error": str(e), "code": "pass_conflict"}, 409) + (None, None, None)
+        except ValueError as e:
+            return json_bytes({"error": str(e)}, 400) + (None, None, None)
+        return json_bytes(out) + (None, None, None)
+
+    if method == "GET" and re.fullmatch(r"/api/deniers/\d+", path):
+        try:
+            require_login(req)
+        except PermissionError:
+            return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+        pass_id = int(path.strip("/").split("/")[2])
+        detail = deniers_svc.detail(pass_id)
+        if not detail or not detail.get("item"):
+            return json_bytes({"error": "记录不存在"}, 404) + (None, None, None)
+        return json_bytes(detail) + (None, None, None)
+
+    if method == "GET" and path == "/api/tags/denier-snapshots":
+        try:
+            require_login(req)
+        except PermissionError:
+            return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+        tags_svc = import_module("services.tags_svc")
+        return json_bytes(tags_svc.label_denier_pack(req.query.get("ref") or "")) + (None, None, None)
 
     from services import API_MAP
     for slug, modname in API_MAP.items():
@@ -171,6 +232,9 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
             svc = import_module(f"services.{modname}")
             try:
                 item = svc.update_status(item_id, str((body or {}).get("status") or ""), u["username"])
+            except getattr(svc, "PassConflictError", ValueError) as e:
+                # 同批并发双抢的败者：明确 409，不与普通参数错误混淆。
+                return json_bytes({"error": str(e), "code": "pass_conflict"}, 409) + (None, None, None)
             except ValueError as e:
                 return json_bytes({"error": str(e)}, 400) + (None, None, None)
             return json_bytes({"item": item}) + (None, None, None)
